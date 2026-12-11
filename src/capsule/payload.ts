@@ -1,4 +1,7 @@
 import type { Entry, Piece } from "./layout.js";
+import {
+  decodeLegacy, encodeLegacy, LEGACY_A_EDITION, LEGACY_B_EDITION,
+} from "./legacy.js";
 
 export interface Recipe {
   slot: "recipe";
@@ -13,15 +16,23 @@ export interface Step {
   sequence: number;
   start: number;
   finish: number;
-  area: number;
-  amount: number;
+  /** Explicit null when the old minor dialect marks the reading as absent. */
+  area: number | null;
+  amount: number | null;
+  /** Recovered source dialect for legacy edition 3/4 records. */
+  dialect?: "legacy-a" | "legacy-b";
+  /** Attached raw sample series expanded from legacy minor B records. */
+  samples?: number[];
 }
 export interface Check {
   slot: "check";
   first: number;
   last: number;
-  measured: number;
+  /** Explicit null when the old minor dialect has no readable measurement. */
+  measured: number | null;
   result: "accept" | "hold";
+  dialect?: "legacy-a" | "legacy-b";
+  samples?: number[];
 }
 export interface Close {
   slot: "close";
@@ -37,6 +48,9 @@ function size(data: Buffer, exact: number): void {
 
 export function decode(entry: Entry, data: Buffer): Payload {
   const { slot, edition } = entry;
+  if (edition === LEGACY_A_EDITION || edition === LEGACY_B_EDITION) {
+    return decodeLegacy(entry, data);
+  }
   switch (slot) {
     case "recipe": {
       if (data.length < 11) throw new Error("short recipe");
@@ -78,6 +92,9 @@ export function decode(entry: Entry, data: Buffer): Payload {
 }
 
 export function encode(batch: number, edition: number, record: Payload): Piece {
+  if (edition === LEGACY_A_EDITION || edition === LEGACY_B_EDITION) {
+    return encodeLegacy(batch, edition, record);
+  }
   let payload: Buffer;
   switch (record.slot) {
     case "recipe":
@@ -89,6 +106,9 @@ export function encode(batch: number, edition: number, record: Payload): Piece {
       for (const [i, phase] of record.phases.entries()) payload.writeUInt16BE(phase, 9 + i * 2);
       break;
     case "step":
+      if (record.area === null || record.amount === null) {
+        throw new Error("modern editions cannot encode a null reading");
+      }
       payload = Buffer.alloc(edition === 1 ? 16 : 20);
       payload.writeUInt16BE(record.phase, 0);
       payload.writeUInt16BE(record.sequence, 2);
@@ -103,6 +123,7 @@ export function encode(batch: number, edition: number, record: Payload): Piece {
       }
       break;
     case "check":
+      if (record.measured === null) throw new Error("modern editions cannot encode a null measurement");
       payload = Buffer.alloc(9);
       payload.writeUInt16BE(record.first, 0);
       payload.writeUInt16BE(record.last, 2);

@@ -28,6 +28,10 @@ export function evaluate(batch: Batch): Decision {
       result.reasons.push("inspection extends beyond completed stages");
       continue;
     }
+    if (measured === null) {
+      result.reasons.push("inspection reading not recoverable for " + first + "–" + end);
+      continue;
+    }
     if (mark === "hold" || measured > limit) {
       result.reasons.push("inspection did not clear " + first + "–" + end);
       continue;

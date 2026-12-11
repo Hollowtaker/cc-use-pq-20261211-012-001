@@ -1,4 +1,4 @@
-import type { Item, Locator } from "../capsule/intake.js";
+import type { Item, Locator, RecoveryInfo } from "../capsule/intake.js";
 import type { Check, Close, Payload, Recipe, Step } from "../capsule/payload.js";
 
 export interface Applied {
@@ -9,11 +9,12 @@ export interface Batch {
   number: number;
   recipe?: Item<Recipe>;
   steps: Applied[];
-  observed: { sequence: number; status: "applied" | "conflict" | "incomplete" | "out-of-order" | "wrong-phase"; sources: Locator[] }[];
+  observed: { sequence: number; status: "applied" | "conflict" | "incomplete" | "out-of-order" | "wrong-phase" | "unrecovered"; sources: Locator[] }[];
   checks: Item<Check>[];
   close?: Item<Close>;
   problems: string[];
   amount: number;
+  recoveries: { source: Locator; recovery: RecoveryInfo }[];
 }
 
 function select<S extends Payload["slot"]>(rows: Item[], slot: S): Item<Extract<Payload, { slot: S }>>[] {
@@ -37,7 +38,10 @@ function singleton<T extends Payload>(rows: Item<T>[]): Item<T> | undefined {
 }
 
 export function replay(number: number, rows: Item[]): Batch {
-  const result: Batch = { number, steps: [], observed: [], checks: select(rows, "check"), problems: [], amount: 0 };
+  const result: Batch = {
+    number, steps: [], observed: [], checks: select(rows, "check"), problems: [], amount: 0,
+    recoveries: rows.map(row => ({ source: row.from, recovery: row.recovery })),
+  };
   const recipe = singleton(select(rows, "recipe"));
   if (!recipe) {
     result.problems.push("missing or conflicting closed recipe");
@@ -54,6 +58,13 @@ export function replay(number: number, rows: Item[]): Batch {
     let status: Batch["observed"][number]["status"];
     if (!choice) {
       status = group.some(row => row.closedCapsule) ? "conflict" : "incomplete";
+    } else if (choice.value.area === null || choice.value.amount === null) {
+      status = "unrecovered";
+      const fields = [
+        choice.value.area === null ? "area" : null,
+        choice.value.amount === null ? "amount" : null,
+      ].filter((field): field is string => field !== null).join("/");
+      result.problems.push(`stage ${sequence} reading not fully recovered (${fields} null)`);
     } else if (sequence !== expectedSequence || choice.value.start < previousFinish) {
       status = "out-of-order";
     } else if (choice.value.phase !== recipe.value.phases[(sequence - 1) % recipe.value.phases.length]) {
@@ -62,7 +73,7 @@ export function replay(number: number, rows: Item[]): Batch {
       status = "applied";
       expectedSequence++;
       previousFinish = choice.value.finish;
-      result.amount += choice.value.amount;
+      result.amount += choice.value.amount!;
       result.steps.push({ step: choice.value, source: choice.from });
     }
     result.observed.push({ sequence, status, sources });

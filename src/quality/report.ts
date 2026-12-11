@@ -40,11 +40,11 @@ export function operatingReport(
       if (rows.length >= limit) throw new Error("too many reporting rows");
       rows.push({
         batch: batch.trace.number, family: key, phase: step.phase, sequence: step.sequence,
-        area: step.area, amount: step.amount, start: step.start, finish: step.finish,
+        area: step.area ?? 0, amount: step.amount ?? 0, start: step.start, finish: step.finish,
         inspection: clear.has(step.sequence) ? "clear" : "unconfirmed",
       });
-      appliedArea += step.area;
-      material += step.amount;
+      appliedArea += step.area ?? 0;
+      material += step.amount ?? 0;
       batches.add(batch.trace.number);
       sectors.add(step.phase);
     }

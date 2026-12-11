@@ -7,6 +7,7 @@ const rowSize = 32;
 const trailerSize = 16;
 const itemLimit = 16_384;
 const capsuleLimit = 4 * 1024 * 1024;
+export const editions = [1, 2, 3, 4] as const;
 export const slots = ["recipe", "step", "check", "close"] as const;
 export type Slot = typeof slots[number];
 
@@ -73,7 +74,7 @@ export function index(bytes: Buffer): Index {
     const batch = bytes.readUInt32BE(p + 4);
     const offset = bytes.readUInt32BE(p + 8);
     const size = bytes.readUInt32BE(p + 12);
-    if (!slot || (edition !== 1 && edition !== 2) || bytes.readUInt16BE(p + 2) !== 0 ||
+    if (!slot || !(editions as readonly number[]).includes(edition) || bytes.readUInt16BE(p + 2) !== 0 ||
         batch === 0 || size === 0 || size > itemLimit || offset < head.directoryEnd || offset + size > head.bodyEnd) {
       issues.push({ code: "entry-invalid", location: p, slot, batch });
       continue;
@@ -133,7 +134,7 @@ export function wrap(serial: bigint, pieces: readonly Piece[]): Buffer {
     const slot = slots.indexOf(piece.slot) + 1;
     const { batch, edition, payload } = piece;
     if (!slot || !Number.isInteger(batch) || batch < 1 || batch > 0xffffffff ||
-        ![1, 2].includes(edition) || !payload.length || payload.length > itemLimit) {
+        !(editions as readonly number[]).includes(edition) || !payload.length || payload.length > itemLimit) {
       throw new Error("invalid piece");
     }
     buffer[p] = slot;
